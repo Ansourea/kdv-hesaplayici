@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>KDV hesaplayıcı</title>
+<style>
+:root { color-scheme: light dark; --zemin: #f3f5f4; --kart: #fff; --yazi: #18211e; --soluk: #56635e; --cizgi: #8a9691; --iyi: #0b6b45; --kotu: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --zemin: #131917; --kart: #1c2421; --yazi: #e8eeeb; --soluk: #a3b0aa; --cizgi: #6d7a75; --iyi: #6fd3a5; --kotu: #ff9d94; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--zemin); color: var(--yazi); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+p { margin: 0; }
+.not { color: var(--soluk); font-size: 14px; }
+section { background: var(--kart); border-radius: 10px; padding: 20px; margin-top: 16px; }
+label { display: block; font-weight: 600; margin-bottom: 6px; }
+input { width: 100%; padding: 10px 12px; font: inherit; font-size: 18px; font-variant-numeric: tabular-nums; color: inherit; background: transparent; border: 1px solid var(--cizgi); border-radius: 6px; }
+:focus-visible { outline: 3px solid var(--iyi); outline-offset: 2px; }
+button { margin-top: 10px; padding: 8px 16px; font: inherit; font-weight: 600; color: var(--kart); background: var(--iyi); border: 0; border-radius: 6px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+footer { margin-top: 20px; }
+select { width: 100%; padding: 10px 12px; font: inherit; color: var(--yazi); background: var(--kart); border: 1px solid var(--cizgi); border-radius: 6px; }
+[hidden] { display: none !important; }
+.kotu { color: var(--kotu); margin-top: 8px; }
+fieldset { border: 0; padding: 0; margin: 16px 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+legend { font-weight: 600; margin-bottom: 4px; }
+.secim { font-weight: 400; margin: 0; }
+.secim input { width: auto; accent-color: var(--iyi); }
+.ikili { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; font-variant-numeric: tabular-nums; }
+dl + dl { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--cizgi); }
+dd { margin: 0; text-align: right; }
+.son { font-size: 20px; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>KDV hesaplayıcı</h1>
+<p class="not">Yazdıkların bu bilgisayardan çıkmaz ve kaydedilmez.</p>
+<section>
+<label for="tutar">Tutar (TL)</label>
+<input id="tutar" inputmode="decimal" autocomplete="off" placeholder="1.234,56">
+<fieldset>
+<legend>Bu tutara KDV</legend>
+<label class="secim"><input type="radio" name="tur" value="haric" checked> hariç</label>
+<label class="secim"><input type="radio" name="tur" value="dahil"> dahil</label>
+</fieldset>
+<div class="ikili">
+<div><label for="oran">KDV oranı</label>
+<select id="oran"><option value="20">%20</option><option value="10">%10</option><option value="1">%1</option><option value="18">%18 (eski)</option><option value="8">%8 (eski)</option></select></div>
+<div><label for="tevkifat">Tevkifat</label>
+<select id="tevkifat"><option value="0">Yok</option><option value="2">2/10</option><option value="3">3/10</option><option value="4">4/10</option><option value="5">5/10</option><option value="7">7/10</option><option value="9">9/10</option><option value="10">Tam (10/10)</option></select></div>
+</div>
+<p id="hata" class="kotu" role="alert"></p>
+</section>
+<section id="sonuc" hidden aria-live="polite">
+<dl>
+<dt>KDV hariç tutar</dt><dd id="matrah"></dd>
+<dt>KDV</dt><dd id="kdv"></dd>
+<dt>KDV dahil toplam</dt><dd id="toplam"></dd>
+</dl>
+<dl id="tevkifatli">
+<dt>Alıcının kestiği KDV</dt><dd id="tevkifEdilen"></dd>
+<dt>Satıcıya kalan KDV</dt><dd id="saticiKdv"></dd>
+</dl>
+<dl class="son"><dt>Satıcıya ödenecek</dt><dd id="odenecek"></dd></dl>
+</section>
+<footer class="not">Hangi işe hangi oran ya da tevkifatın uygulanacağını bu sayfa söylemez.</footer>
+</main>
+<script>
+// index.js başlangıç (test bu bölümün index.js ile aynı olduğunu denetler)
+/** "1.234,56" ya da "1234,56" biçimindeki tutarı kuruşa (BigInt) çevirir. */
+function kurusaCevir(metin) {
+  const m = /^(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?$/.exec(String(metin).trim());
+  if (!m) throw new TypeError(`Geçersiz tutar: ${metin}`);
+  return BigInt(m[1].replaceAll(".", "") + (m[2] ?? "").padEnd(2, "0"));
+}
+
+/** Kuruşu "1.234,56" biçiminde yazar. */
+function tutarYaz(kurus) {
+  const s = String(kurus).padStart(3, "0");
+  return s.slice(0, -2).replace(/\B(?=(\d{3})+$)/g, ".") + "," + s.slice(-2);
+}
+
+// Yarım kuruş yukarı yuvarlanır.
+function bolYuvarla(pay, payda) {
+  return (2n * pay + payda) / (2n * payda);
+}
+
+/**
+ * @param {string} tutar "1.234,56" biçiminde
+ * @param {{oran: number, dahil?: boolean, tevkifat?: number}} secenekler
+ *   oran: yüzde (0-100 tam sayı), dahil: tutara KDV dahil mi,
+ *   tevkifat: 10 üzerinden pay (9/10 için 9)
+ */
+function kdvHesapla(tutar, { oran, dahil = false, tevkifat = 0 }) {
+  if (!Number.isInteger(oran) || oran < 0 || oran > 100) throw new RangeError("Oran 0-100 arası tam sayı olmalı");
+  if (!Number.isInteger(tevkifat) || tevkifat < 0 || tevkifat > 10) throw new RangeError("Tevkifat 0-10 arası tam sayı olmalı");
+  const t = kurusaCevir(tutar);
+  const o = BigInt(oran);
+  const matrah = dahil ? bolYuvarla(t * 100n, 100n + o) : t;
+  const kdv = dahil ? t - matrah : bolYuvarla(t * o, 100n);
+  const kesilen = bolYuvarla(kdv * BigInt(tevkifat), 10n);
+  return {
+    matrah: tutarYaz(matrah),
+    kdv: tutarYaz(kdv),
+    toplam: tutarYaz(matrah + kdv),
+    tevkifEdilen: tutarYaz(kesilen),
+    saticiKdv: tutarYaz(kdv - kesilen),
+    odenecek: tutarYaz(matrah + kdv - kesilen),
+  };
+}
+// index.js bitiş
+
+const al = (id) => document.getElementById(id);
+function guncelle() {
+  al("hata").textContent = "";
+  al("sonuc").hidden = true;
+  if (!al("tutar").value.trim()) return;
+  const tevkifat = Number(al("tevkifat").value);
+  let s;
+  try {
+    s = kdvHesapla(al("tutar").value, {
+      oran: Number(al("oran").value),
+      dahil: document.querySelector("[name=tur]:checked").value === "dahil",
+      tevkifat,
+    });
+  } catch {
+    al("hata").textContent = "Tutarı 1234,56 ya da 1.234,56 biçiminde yaz. Kuruş virgülle ayrılır.";
+    return;
+  }
+  for (const [ad, deger] of Object.entries(s)) al(ad).textContent = deger + " TL";
+  al("tevkifatli").hidden = tevkifat === 0;
+  al("sonuc").hidden = false;
+}
+document.addEventListener("input", guncelle);
+</script>
+</body>
+</html>
